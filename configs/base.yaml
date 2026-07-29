@@ -11,6 +11,7 @@ clean:
   min_words: 3
   keep_languages: ["en"]
   language_confidence: 0.5
+  min_tokens_for_language_check: 5
   airline_handles:         # used for stripping AND for deriving true carrier
     - united
     - usairways
@@ -19,6 +20,13 @@ clean:
     - jetblue
     - virginamerica
     - delta
+  airline_display_names:
+    united: United
+    usairways: US Airways
+    americanair: American
+    southwestair: Southwest
+    jetblue: JetBlue
+    virginamerica: Virgin America
   drop_urls: true
   strip_all_mentions: true
   keep_hashtag_words: true # drop the '#', keep the token
