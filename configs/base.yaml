@@ -1,0 +1,55 @@
+seed: 42
+
+data:
+  raw_path: data/raw/Tweets.csv
+  processed_path: data/processed/clean.parquet
+  expected_rows: 14640
+  expected_cols: 15
+
+clean:
+  min_chars: 15            # 158 tweets fall under 20 chars and carry no theme signal
+  min_words: 3
+  keep_languages: ["en"]
+  language_confidence: 0.5
+  airline_handles:         # used for stripping AND for deriving true carrier
+    - united
+    - usairways
+    - americanair
+    - southwestair
+    - jetblue
+    - virginamerica
+    - delta
+  drop_urls: true
+  strip_all_mentions: true
+  keep_hashtag_words: true # drop the '#', keep the token
+
+embed:
+  model_name: sentence-transformers/all-MiniLM-L6-v2
+  batch_size: 64
+  normalize: true
+  cache_dir: artifacts
+
+reduce:
+  variance_target: 0.95
+  plot_components: 2       # separate 2-D fit, for visualisation only
+
+cluster:
+  k_min: 2
+  k_max: 20
+  k_final: 10
+  n_init: 10
+
+label:
+  n_nearest_centroid: 15
+  n_random_sample: 10
+  n_distinctive_terms: 10
+  model: claude-sonnet-4-6
+
+evaluate:
+  validation_label: negativereason
+  confidence_threshold: 0.6   # also report metrics restricted to high-confidence labels
+  manual_review_per_cluster: 10
+
+paths:
+  artifacts: artifacts
+  reports: reports
