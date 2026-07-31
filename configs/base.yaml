@@ -27,6 +27,35 @@ clean:
     southwestair: Southwest
     jetblue: JetBlue
     virginamerica: Virgin America
+  label_injection_fixes:   # longest patterns first to avoid partial matches
+    - ["Cancelled Flightlations", "cancellations"]
+    - ["Cancelled Flightation", "cancelation"]
+    - ["Cancelled Flightations", "cancelations"]
+    - ["Cancelled Flightlation", "cancellation"]
+    - ["Cancelled Flightling", "cancelling"]
+    - ["Cancelled Flighting", "canceling"]
+    - ["Cancelled Flightled", "cancelled"]
+    - ["Cancelled Flighted", "canceled"]
+    - ["Cancelled Flights", "cancels"]
+    - ["Cancelled Flight", "cancel"]
+    - ["reFlight Booking Problemss", "rebooks"]
+    - ["reFlight Booking Problems", "rebook"]
+    - ["Flight Booking Problems", "booking"]
+    - ["escaLate Flightd", "escalated"]
+    - ["escaLate Flight", "escalate"]
+    - ["isoLate Flightd", "isolated"]
+    - ["isoLate Flight", "isolate"]
+    - ["popuLate Flightd", "populated"]
+    - ["popuLate Flight", "popular"]
+    - ["unreLate Flightd", "unrelated"]
+    - ["reLate Flightd", "related"]
+    - ["reLate Flight", "relate"]
+    - ["Late Flightst", "latest"]
+    - ["Late Flightly", "lately"]
+    - ["Late Flightr", "later"]
+    - ["Late Flightd", "lated"]
+    - ["Late Flights", "lates"]
+    - ["Late Flight", "late"]
   drop_urls: true
   strip_all_mentions: true
   keep_hashtag_words: true # drop the '#', keep the token

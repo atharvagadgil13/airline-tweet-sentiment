@@ -13,6 +13,7 @@ from src.clean import (
     strip_other_mentions,
     strip_urls,
     unescape_html,
+    undo_label_injection,
 )
 
 HANDLES = [
@@ -38,6 +39,127 @@ CONFIG = {
         "keep_hashtag_words": True,
     },
 }
+
+
+INJECTION_FIXES = [
+    ["Cancelled Flightlations", "cancellations"],
+    ["Cancelled Flightation", "cancelation"],
+    ["Cancelled Flightations", "cancelations"],
+    ["Cancelled Flightlation", "cancellation"],
+    ["Cancelled Flightling", "cancelling"],
+    ["Cancelled Flighting", "canceling"],
+    ["Cancelled Flightled", "cancelled"],
+    ["Cancelled Flighted", "canceled"],
+    ["Cancelled Flights", "cancels"],
+    ["Cancelled Flight", "cancel"],
+    ["reFlight Booking Problemss", "rebooks"],
+    ["reFlight Booking Problems", "rebook"],
+    ["Flight Booking Problems", "booking"],
+    ["escaLate Flightd", "escalated"],
+    ["escaLate Flight", "escalate"],
+    ["isoLate Flightd", "isolated"],
+    ["isoLate Flight", "isolate"],
+    ["popuLate Flightd", "populated"],
+    ["popuLate Flight", "popular"],
+    ["unreLate Flightd", "unrelated"],
+    ["reLate Flightd", "related"],
+    ["reLate Flight", "relate"],
+    ["Late Flightst", "latest"],
+    ["Late Flightly", "lately"],
+    ["Late Flightr", "later"],
+    ["Late Flightd", "lated"],
+    ["Late Flights", "lates"],
+    ["Late Flight", "late"],
+]
+
+
+# ── undo_label_injection ─────────────────────────────────────────────
+
+class TestUndoLabelInjection:
+
+    def test_cancelled_flightled_to_cancelled(self):
+        text = "is flight 882 Cancelled Flightled"
+        assert undo_label_injection(text, INJECTION_FIXES) == "is flight 882 cancelled"
+
+    def test_cancelled_flighted_to_canceled(self):
+        text = "flight was Cancelled Flighted"
+        assert undo_label_injection(text, INJECTION_FIXES) == "flight was canceled"
+
+    def test_cancelled_flightation_to_cancelation(self):
+        text = "the Cancelled Flightation was sudden"
+        assert undo_label_injection(text, INJECTION_FIXES) == "the cancelation was sudden"
+
+    def test_cancelled_flightlation_to_cancellation(self):
+        text = "no Cancelled Flightlation notice"
+        assert undo_label_injection(text, INJECTION_FIXES) == "no cancellation notice"
+
+    def test_cancelled_flightlations_to_cancellations(self):
+        text = "multiple Cancelled Flightlations"
+        assert undo_label_injection(text, INJECTION_FIXES) == "multiple cancellations"
+
+    def test_cancelled_flightling_to_cancelling(self):
+        text = "stop Cancelled Flightling flights"
+        assert undo_label_injection(text, INJECTION_FIXES) == "stop cancelling flights"
+
+    def test_cancelled_flighting_to_canceling(self):
+        text = "keep Cancelled Flighting flights"
+        assert undo_label_injection(text, INJECTION_FIXES) == "keep canceling flights"
+
+    def test_cancelled_flights_to_cancels(self):
+        text = "united Cancelled Flights the flight"
+        assert undo_label_injection(text, INJECTION_FIXES) == "united cancels the flight"
+
+    def test_cancelled_flight_to_cancel(self):
+        text = "I will Cancelled Flight my reservation"
+        assert undo_label_injection(text, INJECTION_FIXES) == "I will cancel my reservation"
+
+    def test_late_flightr_to_later(self):
+        text = "arriving Late Flightr than expected"
+        assert undo_label_injection(text, INJECTION_FIXES) == "arriving later than expected"
+
+    def test_late_flightly_to_lately(self):
+        text = "Late Flightly you always delay"
+        assert undo_label_injection(text, INJECTION_FIXES) == "lately you always delay"
+
+    def test_late_flightst_to_latest(self):
+        text = "the Late Flightst update"
+        assert undo_label_injection(text, INJECTION_FIXES) == "the latest update"
+
+    def test_late_flightd_to_lated(self):
+        text = "unreLate Flightd to weather"
+        assert undo_label_injection(text, INJECTION_FIXES) == "unrelated to weather"
+
+    def test_late_flight_to_late(self):
+        text = "pilot was Late Flight and we waited"
+        assert undo_label_injection(text, INJECTION_FIXES) == "pilot was late and we waited"
+
+    def test_reflight_booking_problems_to_rebook(self):
+        text = "waiting for reFlight Booking Problems"
+        assert undo_label_injection(text, INJECTION_FIXES) == "waiting for rebook"
+
+    def test_flight_booking_problems_to_booking(self):
+        text = "issues during Flight Booking Problems"
+        assert undo_label_injection(text, INJECTION_FIXES) == "issues during booking"
+
+    def test_escalate_flight_to_escalate(self):
+        text = "need to escaLate Flight to supervisor"
+        assert undo_label_injection(text, INJECTION_FIXES) == "need to escalate to supervisor"
+
+    def test_populate_flightd_to_populated(self):
+        text = "very popuLate Flightd area"
+        assert undo_label_injection(text, INJECTION_FIXES) == "very populated area"
+
+    def test_isolate_flightd_to_isolated(self):
+        text = "not an isoLate Flightd incident"
+        assert undo_label_injection(text, INJECTION_FIXES) == "not an isolated incident"
+
+    def test_no_injection_unchanged(self):
+        text = "just a normal tweet about a flight"
+        assert undo_label_injection(text, INJECTION_FIXES) == text
+
+    def test_multiple_injections_in_one_tweet(self):
+        text = "Cancelled Flightled and arrived Late Flightr"
+        assert undo_label_injection(text, INJECTION_FIXES) == "cancelled and arrived later"
 
 
 # ── strip_airline_handles ─────────────────────────────────────────────
@@ -246,9 +368,13 @@ class TestCleanDataframeFallback:
                 "min_tokens_for_language_check": 5,
                 "airline_handles": HANDLES,
                 "airline_display_names": DISPLAY_NAMES,
+                "label_injection_fixes": INJECTION_FIXES,
                 "drop_urls": True,
                 "strip_all_mentions": True,
                 "keep_hashtag_words": True,
+            },
+            "paths": {
+                "reports": str(tmp_path / "reports"),
             },
         }
 

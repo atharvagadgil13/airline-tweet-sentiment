@@ -23,6 +23,28 @@ _HASHTAG_RE = re.compile(r"#(\w+)")
 _WHITESPACE_RE = re.compile(r"\s+")
 
 
+def undo_label_injection(s: str, mapping: list[list[str]]) -> str:
+    """Reverse find-and-replace label injection in tweet text.
+
+    The source dataset had negativereason category strings injected into
+    the ``text`` column (e.g. ``cancel`` became ``Cancelled Flight``),
+    mangling inflected forms.  This function applies a list of
+    ``[pattern, replacement]`` pairs (longest first) to undo the damage.
+
+    Args:
+        s: Raw or partially-cleaned tweet text.
+        mapping: List of ``[injected_pattern, correct_word]`` pairs,
+            ordered longest-first from config.
+
+    Returns:
+        Text with label injections reversed.
+    """
+    for pattern, replacement in mapping:
+        if pattern in s:
+            s = s.replace(pattern, replacement)
+    return s
+
+
 def strip_airline_handles(s: str, handles: list[str]) -> str:
     """Remove airline @-handles from text, case-insensitively.
 
@@ -153,7 +175,9 @@ def clean_text(s: str, config: dict) -> str:
     """
     clean_cfg = config["clean"]
     handles = clean_cfg["airline_handles"]
+    injection_fixes: list[list[str]] = clean_cfg.get("label_injection_fixes", [])
 
+    s = undo_label_injection(s, injection_fixes)
     s = unescape_html(s)
     s = strip_airline_handles(s, handles)
 
@@ -203,8 +227,27 @@ def clean_dataframe(df: pd.DataFrame, config: dict) -> pd.DataFrame:
     clean_cfg = config["clean"]
     handles = clean_cfg["airline_handles"]
     display_names: dict[str, str] = clean_cfg["airline_display_names"]
+    injection_fixes: list[list[str]] = clean_cfg.get("label_injection_fixes", [])
+    reports_dir = Path(config["paths"]["reports"])
+
+    steps: list[dict[str, object]] = []
 
     df = df.copy()
+
+    # --- undo label injection BEFORE anything else ---
+    if injection_fixes:
+        n_before = len(df)
+        original_text = df["text"].copy()
+        df["text"] = df["text"].apply(undo_label_injection, mapping=injection_fixes)
+        repaired_mask = df["text"] != original_text
+        n_repaired = repaired_mask.sum()
+        print(f"Label injection fix: repaired {n_repaired:,} of {n_before:,} rows")
+        steps.append({
+            "step": "undo_label_injection",
+            "rows_before": n_before,
+            "rows_after": len(df),
+            "dropped": 0,
+        })
 
     df["text_raw"] = df["text"]
     df["airline_true"] = df["text_raw"].apply(
@@ -235,11 +278,18 @@ def clean_dataframe(df: pd.DataFrame, config: dict) -> pd.DataFrame:
         print(f"Airline fallback resolved {resolved} of {null_mask.sum()} null rows")
 
     still_null = df["airline_true"].isna().sum()
+    n_before_airline = len(df)
     if still_null > 0:
-        n_before = len(df)
         df = df[df["airline_true"].notna()].reset_index(drop=True)
         print(f"Dropped {still_null} rows with no resolvable airline: "
-              f"{n_before:,} -> {len(df):,} rows")
+              f"{n_before_airline:,} -> {len(df):,} rows")
+
+    steps.append({
+        "step": "derive_airline",
+        "rows_before": n_before_airline,
+        "rows_after": len(df),
+        "dropped": n_before_airline - len(df),
+    })
 
     assert df["airline_true"].notna().all(), "airline_true still has nulls"
 
@@ -251,12 +301,24 @@ def clean_dataframe(df: pd.DataFrame, config: dict) -> pd.DataFrame:
     min_chars: int = clean_cfg["min_chars"]
     df = df[df["text"].str.len() >= min_chars].reset_index(drop=True)
     print(f"After min_chars ({min_chars}): {n_before:,} -> {len(df):,} rows")
+    steps.append({
+        "step": f"min_chars ({min_chars})",
+        "rows_before": n_before,
+        "rows_after": len(df),
+        "dropped": n_before - len(df),
+    })
 
     # --- min_words ---
     n_before = len(df)
     min_words: int = clean_cfg["min_words"]
     df = df[df["text"].str.split().str.len() >= min_words].reset_index(drop=True)
     print(f"After min_words ({min_words}): {n_before:,} -> {len(df):,} rows")
+    steps.append({
+        "step": f"min_words ({min_words})",
+        "rows_before": n_before,
+        "rows_after": len(df),
+        "dropped": n_before - len(df),
+    })
 
     # --- deduplication ---
     n_before = len(df)
@@ -264,6 +326,12 @@ def clean_dataframe(df: pd.DataFrame, config: dict) -> pd.DataFrame:
     df = df.drop_duplicates(subset="_dedup_key", keep="first").reset_index(drop=True)
     df = df.drop(columns="_dedup_key")
     print(f"After deduplication: {n_before:,} -> {len(df):,} rows")
+    steps.append({
+        "step": "deduplication",
+        "rows_before": n_before,
+        "rows_after": len(df),
+        "dropped": n_before - len(df),
+    })
 
     # --- language filter (inverted: drop only confidently non-target) ---
     n_before = len(df)
@@ -302,12 +370,35 @@ def clean_dataframe(df: pd.DataFrame, config: dict) -> pd.DataFrame:
     dropped_langs = drop_lang.dropna()
     df = df[drop_lang.isna()].reset_index(drop=True)
     print(f"After language filter ({keep_langs}): {n_before:,} -> {len(df):,} rows")
+    steps.append({
+        "step": f"language_filter ({keep_langs})",
+        "rows_before": n_before,
+        "rows_after": len(df),
+        "dropped": n_before - len(df),
+    })
 
     if len(dropped_langs) > 0:
         lang_dist = dropped_langs.value_counts()
         print(f"  Dropped {len(dropped_langs)} rows; detected-language distribution:")
         for lang_name, count in lang_dist.items():
             print(f"    {lang_name}: {count}")
+
+    # --- assert no negativereason leakage remains ---
+    leakage_patterns = [
+        "Cancelled Flight", "Late Flight", "Flight Booking Problems",
+    ]
+    for pat in leakage_patterns:
+        hits = df["text"].str.contains(re.escape(pat), case=True, na=False).sum()
+        assert hits == 0, (
+            f"Label leakage: '{pat}' still present in {hits} rows after cleaning"
+        )
+
+    # --- write cleaning steps CSV ---
+    steps_df = pd.DataFrame(steps)
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    steps_path = reports_dir / "cleaning_steps.csv"
+    steps_df.to_csv(steps_path, index=False)
+    print(f"Saved cleaning steps to {steps_path}")
 
     # --- write parquet ---
     out_path = Path(config["data"]["processed_path"])
